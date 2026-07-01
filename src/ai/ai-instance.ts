@@ -1,12 +1,17 @@
 import {genkit} from 'genkit';
-import {googleAI} from '@genkit-ai/googleai';
+import {openAICompatible} from '@genkit-ai/compat-oai';
 
+// Groq exposes an OpenAI-compatible API. Free tier, no billing required.
+// Create a key at https://console.groq.com/keys and set GROQ_API_KEY in .env.local.
 export const ai = genkit({
-  promptDir: './prompts',
   plugins: [
-    googleAI({
-      apiKey: process.env.GOOGLE_GENAI_API_KEY,
+    openAICompatible({
+      name: 'groq',
+      apiKey: process.env.GROQ_API_KEY,
+      baseURL: 'https://api.groq.com/openai/v1',
     }),
   ],
-  model: 'googleai/gemini-2.0-flash',
+  // Groq-hosted OpenAI open model. (llama-3.3-70b-versatile was deprecated 2026-06-17.)
+  // Handles the flows' Zod output schemas via JSON/structured output.
+  model: 'groq/openai/gpt-oss-120b',
 });

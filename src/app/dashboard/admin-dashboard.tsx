@@ -27,7 +27,7 @@ export function AdminDashboard() {
 	const [loading, setLoading] = useState(true);
 
 	useEffect(() => {
-		fetch('http://localhost:5000/users')
+		fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/users`)
 			.then((res) => res.json())
 			.then((data) => {
 				setUsers(data);

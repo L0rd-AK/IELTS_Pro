@@ -22,7 +22,7 @@ export default function Blog() {
   const { user } = useAuth();
 
   const fetchPosts = () => {
-    fetch('http://localhost:5000/blogs')
+    fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/blogs`)
       .then(response => response.json())
       .then(data => setBlogPosts(data))
       .catch(error => console.error('Error fetching blog posts:', error));

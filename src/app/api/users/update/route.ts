@@ -5,7 +5,7 @@ export async function POST(req: Request) {
     const userData = await req.json();
 
     // Post the user data to the external API
-    const response = await fetch('http://localhost:5000/users', {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/users`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
