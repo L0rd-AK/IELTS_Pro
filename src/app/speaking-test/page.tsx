@@ -9,8 +9,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import { Mic, MicOff, Play, Pause, StopCircle, Camera, CameraOff, Loader2 } from 'lucide-react';
 import { evaluateSpeakingTest } from '@/ai/flows/evaluate-speaking-test';
+import { useAuth } from '@/contexts/auth-context';
+import { saveTestResult } from '@/services/test-history.service';
 
 export default function SpeakingTest() {
+  const { user } = useAuth();
   const [hasCameraPermission, setHasCameraPermission] = useState(false);
   const [hasMicrophonePermission, setHasMicrophonePermission] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -238,6 +241,15 @@ export default function SpeakingTest() {
         });
 
         setFeedback(result);
+
+        if (user?.email) {
+          await saveTestResult({
+            email: user.email,
+            testType: 'speaking',
+            bandScore: result.bandScore,
+            date: new Date().toISOString(),
+          });
+        }
       };
     } catch (e: any) {
       setError(e.message || 'Failed to evaluate speaking test.');

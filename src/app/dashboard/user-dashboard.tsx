@@ -7,25 +7,68 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { SSLCommercePayment } from '@/components/payment/ssl-commerce';
 import { CertificatePreview } from '@/components/certificate/preview';
+import { useEffect, useState } from 'react';
+import { useAuth } from '@/contexts/auth-context';
+import { getTestHistory, TestResult, TestType } from '@/services/test-history.service';
+import { Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
 
-const data = [
-	{ name: 'Reading', score: 7.5 },
-	{ name: 'Writing', score: 6.5 },
-	{ name: 'Listening', score: 8.0 },
-	{ name: 'Speaking', score: 7.0 },
-];
-
-const historyData = [
-	{ name: 'Test 1', reading: 7.0, writing: 6.0, listening: 7.5, speaking: 6.5 },
-	{ name: 'Test 2', reading: 7.5, writing: 6.5, listening: 8.0, speaking: 7.0 },
-	{ name: 'Test 3', reading: 8.0, writing: 7.0, listening: 8.5, speaking: 7.5 },
+const SKILLS: { key: TestType; label: string }[] = [
+	{ key: 'reading', label: 'Reading' },
+	{ key: 'writing', label: 'Writing' },
+	{ key: 'listening', label: 'Listening' },
+	{ key: 'speaking', label: 'Speaking' },
 ];
 
 export function UserDashboard() {
-	const overallScore = (data.reduce((acc, item) => acc + item.score, 0) / data.length).toFixed(1);
+	const { user } = useAuth();
+	const [history, setHistory] = useState<TestResult[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		if (!user?.email) return;
+		let active = true;
+		setLoading(true);
+		getTestHistory(user.email)
+			.then((data) => {
+				if (active) setHistory(data);
+			})
+			.catch((err) => {
+				if (active) setError(err instanceof Error ? err.message : 'Failed to load history');
+			})
+			.finally(() => {
+				if (active) setLoading(false);
+			});
+		return () => {
+			active = false;
+		};
+	}, [user]);
+
+	// history is oldest-first, so the last match for a skill is the most recent.
+	const latestForSkill = (skill: TestType): number | null => {
+		const entries = history.filter((h) => h.testType === skill);
+		return entries.length ? entries[entries.length - 1].bandScore : null;
+	};
+
+	const breakdown = SKILLS.map((s) => ({ name: s.label, score: latestForSkill(s.key) ?? 0 }));
+	const availableLatest = SKILLS.map((s) => latestForSkill(s.key)).filter(
+		(v): v is number => v !== null
+	);
+	const overallScore = availableLatest.length
+		? (availableLatest.reduce((a, b) => a + b, 0) / availableLatest.length).toFixed(1)
+		: '0.0';
+
+	const progressData = history.map((h) => ({
+		name: new Date(h.date).toLocaleDateString(),
+		score: h.bandScore,
+		testType: h.testType,
+	}));
+
+	const recent = [...history].reverse().slice(0, 10);
 
 	const handlePaymentSuccess = async () => {
-		// Implement certificate download logic here
 		const response = await fetch('/api/certificate/download');
 		const blob = await response.blob();
 		const url = window.URL.createObjectURL(blob);
@@ -38,9 +81,44 @@ export function UserDashboard() {
 	};
 
 	const handlePaymentError = (error: string) => {
-		// Handle payment error (you might want to add a toast notification here)
 		console.error(error);
 	};
+
+	if (loading) {
+		return (
+			<PageContainer title="Student Dashboard" description="Your IELTS progress and performance.">
+				<div className="flex items-center justify-center py-20">
+					<Loader2 className="w-8 h-8 animate-spin" />
+				</div>
+			</PageContainer>
+		);
+	}
+
+	if (error) {
+		return (
+			<PageContainer title="Student Dashboard" description="Your IELTS progress and performance.">
+				<div className="text-center text-red-500 py-20">{error}</div>
+			</PageContainer>
+		);
+	}
+
+	if (history.length === 0) {
+		return (
+			<PageContainer title="Student Dashboard" description="Your IELTS progress and performance.">
+				<Card className="text-center">
+					<CardHeader>
+						<CardTitle>No tests taken yet</CardTitle>
+						<CardDescription>Complete a test to see your band scores and progress here.</CardDescription>
+					</CardHeader>
+					<CardContent>
+						<Button asChild>
+							<Link href="/test-selection">Take a Test</Link>
+						</Button>
+					</CardContent>
+				</Card>
+			</PageContainer>
+		);
+	}
 
 	return (
 		<PageContainer title="Student Dashboard" description="Your IELTS progress and performance.">
@@ -49,7 +127,7 @@ export function UserDashboard() {
 					<Card className="lg:col-span-1">
 						<CardHeader className="pb-2">
 							<CardTitle className="text-sm font-medium">Overall Band Score</CardTitle>
-							<CardDescription>Based on your recent tests</CardDescription>
+							<CardDescription>Based on your latest tests</CardDescription>
 						</CardHeader>
 						<CardContent>
 							<div className="text-4xl font-bold text-primary">{overallScore}</div>
@@ -58,19 +136,22 @@ export function UserDashboard() {
 						</CardContent>
 					</Card>
 
-					{data.map((item, index) => (
-						<Card key={index}>
-							<CardHeader className="pb-2">
-								<CardTitle className="text-sm font-medium">{item.name} Score</CardTitle>
-								<CardDescription>Your performance</CardDescription>
-							</CardHeader>
-							<CardContent>
-								<div className="text-3xl font-bold">{item.score}</div>
-								<p className="text-xs text-muted-foreground">out of 9.0</p>
-								<Progress value={(item.score / 9) * 100} className="mt-3 h-2" />
-							</CardContent>
-						</Card>
-					))}
+					{SKILLS.map((skill) => {
+						const score = latestForSkill(skill.key);
+						return (
+							<Card key={skill.key}>
+								<CardHeader className="pb-2">
+									<CardTitle className="text-sm font-medium">{skill.label} Score</CardTitle>
+									<CardDescription>Your latest result</CardDescription>
+								</CardHeader>
+								<CardContent>
+									<div className="text-3xl font-bold">{score !== null ? score : '—'}</div>
+									<p className="text-xs text-muted-foreground">out of 9.0</p>
+									<Progress value={((score ?? 0) / 9) * 100} className="mt-3 h-2" />
+								</CardContent>
+							</Card>
+						);
+					})}
 				</div>
 
 				<Tabs defaultValue="bar" className="w-full">
@@ -82,7 +163,7 @@ export function UserDashboard() {
 						<h3 className="text-xl font-semibold mb-4">Score Breakdown</h3>
 						<div className="h-80 w-full">
 							<ResponsiveContainer width="100%" height="100%">
-								<BarChart data={data} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+								<BarChart data={breakdown} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
 									<CartesianGrid strokeDasharray="3 3" />
 									<XAxis dataKey="name" />
 									<YAxis domain={[0, 9]} ticks={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]} />
@@ -96,15 +177,12 @@ export function UserDashboard() {
 						<h3 className="text-xl font-semibold mb-4">Progress Over Time</h3>
 						<div className="h-80 w-full">
 							<ResponsiveContainer width="100%" height="100%">
-								<LineChart data={historyData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+								<LineChart data={progressData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
 									<CartesianGrid strokeDasharray="3 3" />
 									<XAxis dataKey="name" />
 									<YAxis domain={[0, 9]} ticks={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]} />
 									<Tooltip />
-									<Line type="monotone" dataKey="reading" stroke="#3b82f6" strokeWidth={2} />
-									<Line type="monotone" dataKey="writing" stroke="#10b981" strokeWidth={2} />
-									<Line type="monotone" dataKey="listening" stroke="#f59e0b" strokeWidth={2} />
-									<Line type="monotone" dataKey="speaking" stroke="#8b5cf6" strokeWidth={2} />
+									<Line type="monotone" dataKey="score" stroke="hsl(var(--primary))" strokeWidth={2} />
 								</LineChart>
 							</ResponsiveContainer>
 						</div>
@@ -114,33 +192,19 @@ export function UserDashboard() {
 				<Card>
 					<CardHeader>
 						<CardTitle>Recent Activity</CardTitle>
-						<CardDescription>Your latest test attempts and practice sessions</CardDescription>
+						<CardDescription>Your latest test attempts</CardDescription>
 					</CardHeader>
 					<CardContent>
 						<div className="space-y-4">
-							{historyData.map((item, index) => (
-								<div key={index} className="flex items-center justify-between border-b pb-4 last:border-0">
+							{recent.map((item, index) => (
+								<div key={item._id ?? index} className="flex items-center justify-between border-b pb-4 last:border-0">
 									<div>
-										<p className="font-medium">{`Test ${index + 1}`}</p>
-										<p className="text-sm text-muted-foreground">{`${new Date(2023, 11 + index, 15).toLocaleDateString()}`}</p>
+										<p className="font-medium capitalize">{item.testType} Test</p>
+										<p className="text-sm text-muted-foreground">{new Date(item.date).toLocaleDateString()}</p>
 									</div>
-									<div className="flex space-x-4">
-										<div className="text-center">
-											<p className="text-xs text-muted-foreground">Reading</p>
-											<p className="font-medium">{item.reading}</p>
-										</div>
-										<div className="text-center">
-											<p className="text-xs text-muted-foreground">Writing</p>
-											<p className="font-medium">{item.writing}</p>
-										</div>
-										<div className="text-center">
-											<p className="text-xs text-muted-foreground">Listening</p>
-											<p className="font-medium">{item.listening}</p>
-										</div>
-										<div className="text-center">
-											<p className="text-xs text-muted-foreground">Speaking</p>
-											<p className="font-medium">{item.speaking}</p>
-										</div>
+									<div className="text-center">
+										<p className="text-xs text-muted-foreground">Band Score</p>
+										<p className="font-medium">{item.bandScore}</p>
 									</div>
 								</div>
 							))}
@@ -157,7 +221,7 @@ export function UserDashboard() {
 						<div className="flex flex-col items-start gap-4">
 							<div className="relative w-full group cursor-pointer">
 								<div className="filter blur-[2px] group-hover:blur-[4px] transition-all">
-									<CertificatePreview name="Your Name" overallScore={overallScore} />
+									<CertificatePreview name={user?.displayName || 'Your Name'} overallScore={overallScore} />
 								</div>
 								<div className="absolute inset-0 bg-black/40 flex items-center justify-center flex-col gap-2">
 									<p className="text-white text-lg font-semibold">Preview Only</p>
@@ -165,14 +229,8 @@ export function UserDashboard() {
 								</div>
 							</div>
 							<div className="flex items-center justify-between w-full">
-								<p className="text-sm text-muted-foreground">
-									Certificate cost: $50 USD
-								</p>
-								<SSLCommercePayment
-									amount={50}
-									onSuccess={handlePaymentSuccess}
-									onError={handlePaymentError}
-								/>
+								<p className="text-sm text-muted-foreground">Certificate cost: $50 USD</p>
+								<SSLCommercePayment amount={50} onSuccess={handlePaymentSuccess} onError={handlePaymentError} />
 							</div>
 						</div>
 					</CardContent>

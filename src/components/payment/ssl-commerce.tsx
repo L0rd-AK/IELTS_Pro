@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
+import { useAuth } from '@/contexts/auth-context';
 
 interface PaymentProps {
   amount: number;
@@ -11,10 +12,16 @@ interface PaymentProps {
 }
 
 export function SSLCommercePayment({ amount, onError }: PaymentProps) {
+  const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const handlePayment = async () => {
     try {
       setLoading(true);
+
+      if (!user?.email) {
+        throw new Error('Please sign in before making a payment.');
+      }
+
       const response = await fetch('/api/payment/init', {
         method: 'POST',
         headers: {
@@ -23,8 +30,8 @@ export function SSLCommercePayment({ amount, onError }: PaymentProps) {
         body: JSON.stringify({
           amount,
           packageName: 'IELTS Test Package',
-          name: 'User', // TODO: Get from auth context
-          email: 'user@example.com', // TODO: Get from auth context
+          name: user.displayName || user.email,
+          email: user.email,
         }),
       });
 

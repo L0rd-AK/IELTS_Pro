@@ -9,8 +9,11 @@ import { Progress } from '@/components/ui/progress';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Headphones, Play, Pause, RotateCcw } from 'lucide-react';
+import { useAuth } from '@/contexts/auth-context';
+import { saveTestResult } from '@/services/test-history.service';
 
 export default function ListeningTest() {
+  const { user } = useAuth();
   const [questions, setQuestions] = useState<string[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -175,6 +178,15 @@ export default function ListeningTest() {
       setFeedback(
         `Band Score: ${evaluationResult.bandScore}\nTask 1 Feedback: ${evaluationResult.task1Feedback}\nTask 2 Feedback: ${evaluationResult.task2Feedback}\nStrengths: ${evaluationResult.strengths}\nWeaknesses: ${evaluationResult.weaknesses}\nSuggestions: ${evaluationResult.suggestions}`
       );
+
+      if (user?.email) {
+        await saveTestResult({
+          email: user.email,
+          testType: 'listening',
+          bandScore: evaluationResult.bandScore,
+          date: new Date().toISOString(),
+        });
+      }
     } catch (e: any) {
       setError(e.message || 'Failed to evaluate answers.');
     } finally {

@@ -5,62 +5,121 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, LineChart, Line } from 'recharts';
 import { Calendar } from '@/components/ui/calendar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Loader2 } from 'lucide-react';
+import { useAuth } from '@/contexts/auth-context';
+import { getTestHistory, TestResult, TestType } from '@/services/test-history.service';
 
-const readingData = [
-  {name: 'Test 1', score: 7.0},
-  {name: 'Test 2', score: 7.5},
-  {name: 'Test 3', score: 8.0},
+const SKILL_META: { key: TestType; label: string; color: string }[] = [
+  { key: 'reading', label: 'Reading', color: '#3b82f6' },
+  { key: 'writing', label: 'Writing', color: '#10b981' },
+  { key: 'listening', label: 'Listening', color: '#f59e0b' },
+  { key: 'speaking', label: 'Speaking', color: '#8b5cf6' },
 ];
 
-const writingData = [
-  {name: 'Test 1', score: 6.0},
-  {name: 'Test 2', score: 6.5},
-  {name: 'Test 3', score: 7.0},
-];
+// Chart series for one skill: its attempts oldest-first, labelled Test 1..N.
+function seriesFor(history: TestResult[], skill: TestType) {
+  return history
+    .filter((h) => h.testType === skill)
+    .map((h, i) => ({ name: `Test ${i + 1}`, score: h.bandScore }));
+}
 
-const listeningData = [
-  {name: 'Test 1', score: 7.5},
-  {name: 'Test 2', score: 8.0},
-  {name: 'Test 3', score: 8.5},
-];
-
-const speakingData = [
-  {name: 'Test 1', score: 6.5},
-  {name: 'Test 2', score: 7.0},
-  {name: 'Test 3', score: 7.5},
-];
-
-const historyData = [
-  { id: 1, test: "Reading Test 1", date: "2024-01-15", score: 7.0 },
-  { id: 2, test: "Writing Test 1", date: "2024-01-15", score: 6.0 },
-  { id: 3, test: "Listening Test 1", date: "2024-01-15", score: 7.5 },
-  { id: 4, test: "Speaking Test 1", date: "2024-01-15", score: 6.5 },
-  { id: 5, test: "Reading Test 2", date: "2024-02-10", score: 7.5 },
-  { id: 6, test: "Writing Test 2", date: "2024-02-10", score: 6.5 },
-  { id: 7, test: "Listening Test 2", date: "2024-02-10", score: 8.0 },
-  { id: 8, test: "Speaking Test 2", date: "2024-02-10", score: 7.0 },
-  { id: 9, test: "Reading Test 3", date: "2024-03-05", score: 8.0 },
-  { id: 10, test: "Writing Test 3", date: "2024-03-05", score: 7.0 },
-  { id: 11, test: "Listening Test 3", date: "2024-03-05", score: 8.5 },
-  { id: 12, test: "Speaking Test 3", date: "2024-03-05", score: 7.5 },
-];
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export default function ProgressTracking() {
-  const [date, setDate] = useState<Date | undefined>(new Date());
+  const { user } = useAuth();
+  const [history, setHistory] = useState<TestResult[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [date, setDate] = useState<Date | undefined>(undefined);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 5;
-  
-  // Filter history data by selected date if needed
-  const filteredData = historyData;
-  
-  // Pagination
-  const indexOfLastItem = currentPage * itemsPerPage;
+
+  useEffect(() => {
+    if (!user?.email) return;
+    let active = true;
+    setLoading(true);
+    getTestHistory(user.email)
+      .then((data) => {
+        if (active) setHistory(data);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load history');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const skillData = SKILL_META.map((s) => ({ ...s, data: seriesFor(history, s.key) }));
+
+  // Table rows newest-first, per-skill numbered for a friendly label.
+  const skillCounts: Record<string, number> = {};
+  const tableData = history.map((h) => {
+    skillCounts[h.testType] = (skillCounts[h.testType] || 0) + 1;
+    return {
+      id: h._id ?? `${h.testType}-${h.date}`,
+      test: `${cap(h.testType)} Test ${skillCounts[h.testType]}`,
+      date: h.date,
+      score: h.bandScore,
+    };
+  });
+  const rowsNewestFirst = [...tableData].reverse();
+
+  const filteredData = date
+    ? rowsNewestFirst.filter((item) => new Date(item.date).toDateString() === date.toDateString())
+    : rowsNewestFirst;
+
+  const totalPages = Math.max(1, Math.ceil(filteredData.length / itemsPerPage));
+  const page = Math.min(currentPage, totalPages);
+  const indexOfLastItem = page * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentItems = filteredData.slice(indexOfFirstItem, indexOfLastItem);
-  const totalPages = Math.ceil(filteredData.length / itemsPerPage);
+
+  const handleSelectDate = (d: Date | undefined) => {
+    setDate(d);
+    setCurrentPage(1);
+  };
+
+  if (loading) {
+    return (
+      <PageContainer title="Progress Tracking" description="Track your IELTS performance over time and identify areas for improvement.">
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="w-8 h-8 animate-spin" />
+        </div>
+      </PageContainer>
+    );
+  }
+
+  if (error) {
+    return (
+      <PageContainer title="Progress Tracking" description="Track your IELTS performance over time and identify areas for improvement.">
+        <div className="text-center text-red-500 py-20">{error}</div>
+      </PageContainer>
+    );
+  }
+
+  if (history.length === 0) {
+    return (
+      <PageContainer title="Progress Tracking" description="Track your IELTS performance over time and identify areas for improvement.">
+        <Card className="text-center">
+          <CardHeader>
+            <CardTitle>No test history yet</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-muted-foreground mb-4">Take a test to start tracking your progress.</p>
+            <Button asChild>
+              <a href="/test-selection">Take a Test</a>
+            </Button>
+          </CardContent>
+        </Card>
+      </PageContainer>
+    );
+  }
 
   return (
     <PageContainer title="Progress Tracking" description="Track your IELTS performance over time and identify areas for improvement.">
@@ -69,78 +128,33 @@ export default function ProgressTracking() {
           <TabsTrigger value="charts">Performance Charts</TabsTrigger>
           <TabsTrigger value="history">Test History</TabsTrigger>
         </TabsList>
-        
+
         <TabsContent value="charts" className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Reading Progress</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={200}>
-                  <AreaChart data={readingData} margin={{top: 10, right: 30, left: 0, bottom: 0}}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="name" />
-                    <YAxis domain={[0, 9]} ticks={[0, 3, 4, 5, 6, 7, 8, 9]} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="score" stroke="#3b82f6" fill="#3b82f6" fillOpacity={0.2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Writing Progress</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={200}>
-                  <AreaChart data={writingData} margin={{top: 10, right: 30, left: 0, bottom: 0}}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="name" />
-                    <YAxis domain={[0, 9]} ticks={[0, 3, 4, 5, 6, 7, 8, 9]} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="score" stroke="#10b981" fill="#10b981" fillOpacity={0.2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Listening Progress</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={200}>
-                  <AreaChart data={listeningData} margin={{top: 10, right: 30, left: 0, bottom: 0}}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="name" />
-                    <YAxis domain={[0, 9]} ticks={[0, 3, 4, 5, 6, 7, 8, 9]} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="score" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Speaking Progress</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={200}>
-                  <AreaChart data={speakingData} margin={{top: 10, right: 30, left: 0, bottom: 0}}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="name" />
-                    <YAxis domain={[0, 9]} ticks={[0, 3, 4, 5, 6, 7, 8, 9]} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="score" stroke="#8b5cf6" fill="#8b5cf6" fillOpacity={0.2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
+            {skillData.map((skill) => (
+              <Card key={skill.key}>
+                <CardHeader>
+                  <CardTitle>{skill.label} Progress</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {skill.data.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-16 text-center">No {skill.label.toLowerCase()} tests yet.</p>
+                  ) : (
+                    <ResponsiveContainer width="100%" height={200}>
+                      <AreaChart data={skill.data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="name" />
+                        <YAxis domain={[0, 9]} ticks={[0, 3, 4, 5, 6, 7, 8, 9]} />
+                        <Tooltip />
+                        <Area type="monotone" dataKey="score" stroke={skill.color} fill={skill.color} fillOpacity={0.2} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
           </div>
-          
+
           <Card>
             <CardHeader>
               <CardTitle>Overall Progress</CardTitle>
@@ -148,27 +162,33 @@ export default function ProgressTracking() {
             <CardContent>
               <div className="h-80">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart margin={{top: 20, right: 30, left: 20, bottom: 5}}>
+                  <LineChart margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="name" allowDuplicatedCategory={false} />
                     <YAxis domain={[0, 9]} ticks={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]} />
                     <Tooltip />
-                    <Line data={readingData} name="Reading" dataKey="score" stroke="#3b82f6" strokeWidth={2} />
-                    <Line data={writingData} name="Writing" dataKey="score" stroke="#10b981" strokeWidth={2} />
-                    <Line data={listeningData} name="Listening" dataKey="score" stroke="#f59e0b" strokeWidth={2} />
-                    <Line data={speakingData} name="Speaking" dataKey="score" stroke="#8b5cf6" strokeWidth={2} />
+                    {skillData.map((skill) => (
+                      <Line key={skill.key} data={skill.data} name={skill.label} dataKey="score" stroke={skill.color} strokeWidth={2} />
+                    ))}
                   </LineChart>
                 </ResponsiveContainer>
               </div>
             </CardContent>
           </Card>
         </TabsContent>
-        
+
         <TabsContent value="history" className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
             <Card className="md:col-span-3">
               <CardHeader>
-                <CardTitle>Test History</CardTitle>
+                <CardTitle className="flex items-center justify-between">
+                  <span>Test History</span>
+                  {date && (
+                    <Button variant="ghost" size="sm" onClick={() => handleSelectDate(undefined)}>
+                      Show all
+                    </Button>
+                  )}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="rounded-md border">
@@ -181,39 +201,46 @@ export default function ProgressTracking() {
                       </tr>
                     </thead>
                     <tbody>
-                      {currentItems.map((item) => (
-                        <tr key={item.id} className="border-b">
-                          <td className="p-3">{item.test}</td>
-                          <td className="p-3">{new Date(item.date).toLocaleDateString()}</td>
-                          <td className="p-3">
-                            <span className="font-medium">{item.score}</span>
-                            <span className="text-muted-foreground text-sm ml-1">/9.0</span>
+                      {currentItems.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} className="p-6 text-center text-muted-foreground">
+                            No tests on the selected date.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        currentItems.map((item) => (
+                          <tr key={item.id} className="border-b">
+                            <td className="p-3">{item.test}</td>
+                            <td className="p-3">{new Date(item.date).toLocaleDateString()}</td>
+                            <td className="p-3">
+                              <span className="font-medium">{item.score}</span>
+                              <span className="text-muted-foreground text-sm ml-1">/9.0</span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
-                
-                {/* Pagination */}
+
                 <div className="flex items-center justify-between mt-4">
-                  <Button 
-                    variant="outline" 
+                  <Button
+                    variant="outline"
                     size="sm"
-                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                    disabled={page === 1}
                   >
                     <ChevronLeft className="h-4 w-4 mr-1" />
                     Previous
                   </Button>
                   <span className="text-sm text-muted-foreground">
-                    Page {currentPage} of {totalPages}
+                    Page {page} of {totalPages}
                   </span>
-                  <Button 
-                    variant="outline" 
+                  <Button
+                    variant="outline"
                     size="sm"
-                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                    disabled={currentPage === totalPages}
+                    onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                    disabled={page === totalPages}
                   >
                     Next
                     <ChevronRight className="h-4 w-4 ml-1" />
@@ -221,7 +248,7 @@ export default function ProgressTracking() {
                 </div>
               </CardContent>
             </Card>
-            
+
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center">
@@ -230,12 +257,7 @@ export default function ProgressTracking() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <Calendar
-                  mode="single"
-                  selected={date}
-                  onSelect={setDate}
-                  className="rounded-md border"
-                />
+                <Calendar mode="single" selected={date} onSelect={handleSelectDate} className="rounded-md border" />
               </CardContent>
             </Card>
           </div>

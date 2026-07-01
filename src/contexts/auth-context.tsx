@@ -17,7 +17,7 @@ import { useRouter } from 'next/navigation';
 type AuthContextType = {
   user: User | null;
   loading: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<UserCredential>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   createUserWithEmail: (email: string, password: string) => Promise<User>;
   resetPassword: (email: string) => Promise<void>;
@@ -27,7 +27,7 @@ type AuthContextType = {
 const AuthContext = createContext<AuthContextType>({ 
   user: null, 
   loading: true,
-  signInWithGoogle: async () => {},
+  signInWithGoogle: async () => { throw new Error('Not implemented'); },
   signInWithEmail: async () => {},
   createUserWithEmail: async () => { throw new Error('Not implemented'); },
   resetPassword: async () => {},
@@ -42,12 +42,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
-        // Ensure we have the latest user data
-        user.reload().then(() => setUser(auth.currentUser));
+        // Ensure we have the latest user data. Keep `loading` true until the
+        // user is actually set, otherwise ProtectedRoute sees (!loading && !user)
+        // during the reload gap and wrongly redirects a signed-in user to /login.
+        user.reload()
+          .then(() => setUser(auth.currentUser))
+          .catch(() => setUser(user))
+          .finally(() => setLoading(false));
       } else {
         setUser(null);
+        setLoading(false);
       }
-      setLoading(false);
 
       // Handle redirects based on path
       const path = window.location.pathname;

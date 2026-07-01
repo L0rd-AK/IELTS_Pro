@@ -9,8 +9,11 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import { Clock, BarChart, CheckCircle } from 'lucide-react';
+import { useAuth } from '@/contexts/auth-context';
+import { saveTestResult } from '@/services/test-history.service';
 
 export default function WritingTest() {
+  const { user } = useAuth();
   const [task1Response, setTask1Response] = useState('');
   const [task2Response, setTask2Response] = useState('');
   const [evaluation, setEvaluation] = useState<any | null>(null);
@@ -111,6 +114,15 @@ export default function WritingTest() {
     try {
       const result = await evaluateWritingTest({task1Response, task2Response});
       setEvaluation(result);
+
+      if (user?.email) {
+        await saveTestResult({
+          email: user.email,
+          testType: 'writing',
+          bandScore: result.bandScore,
+          date: new Date().toISOString(),
+        });
+      }
     } catch (e: any) {
       setError(e.message || 'Failed to evaluate writing.');
     } finally {
